@@ -123,9 +123,9 @@ h2{font:800 22px Cinzel,serif;letter-spacing:3px;color:var(--gold);margin:4px 0}
 .felt{position:absolute;inset:7% 8%;border-radius:999px;background:radial-gradient(ellipse at 50% 40%,#17805a,#0d5239 60%,#072c20);border:10px solid #3a2416;box-shadow:0 0 0 2px #d4af61,inset 0 0 0 2px #d4af6188,inset 0 0 40px #000a,0 18px 40px #0009}
 #center{position:absolute;left:10%;right:10%;top:50%;transform:translateY(-50%)}
 .pot{display:inline-block;background:#0007;border:1px solid #d4af6166;border-radius:99px;padding:4px 14px;color:#f2d48a;font-weight:700}
-.c{display:inline-block;width:38px;height:54px;line-height:1.05;padding-top:8px;margin:2px;border-radius:6px;background:linear-gradient(#fff,#ece8df);color:#15171c;font:700 16px Georgia,serif;box-shadow:0 3px 8px #0008;vertical-align:middle;animation:in .3s}
+.c{display:inline-block;width:38px;height:54px;line-height:1.05;padding-top:8px;margin:2px;border-radius:6px;background:linear-gradient(#fff,#ece8df);color:#15171c;font:700 16px Georgia,serif;box-shadow:0 3px 8px #0008;vertical-align:middle}
 .c.r{color:#b3122b}.c i{display:block;font-style:normal;font-size:18px}
-@keyframes in{from{opacity:0;transform:translateY(-8px)}}
+
 .p{position:absolute;width:82px;transform:translate(-50%,-50%);background:linear-gradient(#232730,#101217);border:1px solid #d4af6155;border-radius:12px;padding:5px 2px;box-shadow:0 4px 12px #0009;font-size:12px;line-height:1.35}
 .p b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.p em{display:block;font-style:normal;color:#f2d48a}
 .p .c{width:28px;height:40px;margin:1px;padding-top:4px;font-size:12px}.p .c i{font-size:13px}
