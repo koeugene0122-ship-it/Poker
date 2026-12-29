@@ -16,13 +16,14 @@ const can=p=>!p.fold&&!p.allin;
 function next(g,i){const L=g.P.length;for(let k=1;k<=L;k++){const j=(i+k)%L;if(can(g.P[j]))return j}return -1}
 function put(g,p,a){a=Math.min(a,p.chips);p.chips-=a;p.bet+=a;p.total+=a;g.pot+=a;if(!p.chips)p.allin=true}
 function deal(r){
-  const P=r.users.slice(0,9);if(P.length<2)throw'至少需要 2 人';
+  r.users.forEach(p=>{if(p.chips==null)p.chips=r.cfg.start});
+  const P=r.users.filter((p,i)=>p.chips>0&&!(r.spec&&i==0)).slice(0,9);if(P.length<2)throw'至少需要 2 个有筹码的玩家';
   const deck=[];for(const c of R)for(let s=0;s<4;s++)deck.push(c+s);
   for(let i=51;i>0;i--){const j=crypto.randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]]}
-  P.forEach(p=>{if(!p.chips)p.chips=r.cfg.start;Object.assign(p,{bet:0,total:0,fold:false,allin:false,acted:false,last:'',show:false,hole:[deck.pop(),deck.pop()]})});
-  const L=P.length,d=(P.findIndex(p=>p.id==r.dealer)+1)%L,sb=L==2?d:(d+1)%L,bb=(sb+1)%L;
+  P.forEach(p=>{Object.assign(p,{bet:0,total:0,fold:false,allin:false,acted:false,last:'',show:false,hole:[deck.pop(),deck.pop()]})});
+  const L=P.length,last=r.users.findIndex(p=>p.id==r.dealer),d=Math.max(0,P.findIndex(p=>r.users.indexOf(p)>last)),sb=L==2?d:(d+1)%L,bb=(sb+1)%L;
   r.dealer=P[d].id;
-  const g=r.g={P,deck,pot:0,board:[],cur:r.cfg.bb,min:r.cfg.bb,street:0,result:'',turn:0,hand:(r.g?.hand||0)+1};
+  const g=r.g={spec:!!r.spec,P,deck,pot:0,board:[],cur:r.cfg.bb,min:r.cfg.bb,street:0,result:'',turn:0,hand:(r.g?.hand||0)+1};
   put(g,P[sb],r.cfg.sb);put(g,P[bb],r.cfg.bb);g.turn=next(g,bb);
   if(g.turn<0)advance(r,g);
 }
@@ -65,10 +66,10 @@ function play(r,p,type,amt){
 }
 function view(r,u){
   const g=r.g,live=g&&g.turn>=0;
-  return{code:r.code,cfg:r.cfg,me:u.id,host:r.users[0].id,dealer:r.dealer,
+  return{code:r.code,spec:!!r.spec,cfg:r.cfg,me:u.id,host:r.users[0].id,dealer:r.dealer,
     hand:g?.hand||0,pot:g?.pot||0,board:g?.board||[],result:g?.result||'',cur:g?.cur||0,min:g?.min||0,
     turn:live?g.P[g.turn].id:null,mine:g&&g.P.includes(u)?u.hole:[],
-    players:r.users.map(p=>({id:p.id,name:p.name,chips:p.chips||r.cfg.start,bet:live?p.bet:0,fold:p.fold,acted:p.acted,last:p.last,show:p.show&&!live?p.hole:[]}))};
+    players:r.users.map(p=>{const inG=!!g&&g.P.includes(p);return{id:p.id,name:p.name,chips:p.chips??r.cfg.start,buys:p.buys||0,req:!!p.req,inHand:inG&&!!live,bet:inG&&live?p.bet:0,fold:inG?p.fold:!!live,acted:p.acted,last:r.spec&&p===r.users[0]?'观战':inG?p.last:p.chips===0?'等待买入':'',show:inG&&((g.spec&&u===r.users[0])||(p.show&&!live))?p.hole:[]}})};
 }
 function api(b){
   const name=String(b.name||'').trim().slice(0,12);
@@ -81,7 +82,7 @@ function api(b){
     }else r=rooms[b.code];
     if(!r)throw'房间不存在';
     if(r.users.length>=9)throw'房间已满';
-    const u={id:crypto.randomUUID().slice(0,8),token:crypto.randomUUID(),name,chips:0};
+    const u={id:crypto.randomUUID().slice(0,8),token:crypto.randomUUID(),name,chips:null};
     r.users.push(u);r.t=Date.now();return{code:r.code,token:u.token};
   }
   const r=rooms[b.code],u=r?.users.find(x=>x.token==b.token);
@@ -91,12 +92,18 @@ function api(b){
   if(['fold','call','raise'].includes(b.op)){
     if(!live||r.g.P[r.g.turn]!==u)throw'还没轮到你';
     play(r,u,b.op,b.amt);
+  }else if(b.op=='req'){
+    if(live&&r.g.P.includes(u))throw'本局结束后再申请';
+    if((u.chips??r.cfg.start)>=r.cfg.start)throw'筹码低于初始筹码时才能买入';
+    u.req=true;
   }else if(b.op!='state'){
     if(!host)throw'只有房主可以操作';
     if(b.op=='kick'){if(live)play(r,r.g.P[r.g.turn],'fold')}
     else{
       if(live)throw'请在两局之间操作';
       if(b.op=='deal')deal(r);
+      if(b.op=='spec'){r.spec=!r.spec;r.g&&(r.g.spec=false,r.g.P.forEach(p=>p.hole=p.show?p.hole:[]))}
+      if(b.op=='approve'){const p=r.users.find(x=>x.id==b.id);if(!p?.req)throw'没有这个申请';p.req=false;if(b.ok){p.chips+=r.cfg.start;p.buys=(p.buys||0)+1}}
       if(b.op=='cfg'){
         const[start,sb,bb]=[b.start,b.sb,b.bb].map(n=>Math.floor(+n));
         if(!(sb>0&&bb>=sb&&start>=bb))throw'需满足 0<小盲≤大盲≤初始筹码';
@@ -120,7 +127,7 @@ main{max-width:460px;margin:auto;padding:12px;text-align:center}
 h2{font:800 22px Cinzel,serif;letter-spacing:3px;color:var(--gold);margin:4px 0}
 #msg{opacity:.8;margin-bottom:8px;min-height:20px}
 #stage{position:relative;width:100%;aspect-ratio:3/4;color:#f6f0df}
-.felt{position:absolute;inset:7% 8%;border-radius:999px;background:radial-gradient(ellipse at 50% 40%,#17805a,#0d5239 60%,#072c20);border:10px solid #3a2416;box-shadow:0 0 0 2px #d4af61,inset 0 0 0 2px #d4af6188,inset 0 0 40px #000a,0 18px 40px #0009}
+.felt{position:absolute;inset:7% 8%;border-radius:999px;background:radial-gradient(ellipse at 50% 40%,var(--f1,#17805a),var(--f2,#0d5239) 60%,var(--f3,#072c20));border:10px solid #3a2416;box-shadow:0 0 0 2px #d4af61,inset 0 0 0 2px #d4af6188,inset 0 0 40px #000a,0 18px 40px #0009}
 #center{position:absolute;left:10%;right:10%;top:50%;transform:translateY(-50%)}
 .pot{display:inline-block;background:#0007;border:1px solid #d4af6166;border-radius:99px;padding:4px 14px;color:#f2d48a;font-weight:700}
 .c{display:inline-block;width:38px;height:54px;line-height:1.05;padding-top:8px;margin:2px;border-radius:6px;background:linear-gradient(#fff,#ece8df);color:#15171c;font:700 16px Georgia,serif;box-shadow:0 3px 8px #0008;vertical-align:middle}
@@ -135,14 +142,14 @@ button,input,select{font:inherit;padding:11px 14px;border-radius:12px;border:1px
 button{margin:3px;cursor:pointer;font-weight:600}.go{background:linear-gradient(#f0d58c,#b98d35);color:#1a1307;border:0}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-top:12px}
 .panel label{display:inline-block;margin:4px;font-size:12px;opacity:.9}.panel input,.panel select{display:block;width:96px;margin-top:3px;padding:8px}
-</style></head><body><main><h2>♠ 好友德州扑克</h2><div id="msg"></div>
+</style></head><body><main><h2>♠ 好友德州扑克</h2><div>桌布 <select id="bg"></select></div><div id="msg"></div>
 <div id="lobby" class="panel"><input id="name" maxlength="12" placeholder="你的昵称"><br><input id="code" inputmode="numeric" placeholder="房间号"><button id="join" class="go">加入</button><br><button id="create">创建房间（当房主）</button></div>
-<div id="game" hidden><div id="stage"><div class="felt"></div><div id="center"></div><div id="players"></div></div><div id="mine"></div>
+<div id="game" hidden><div id="eye" style="font-size:12px;opacity:.7" hidden>👁 房主可看牌</div><div id="stage"><div class="felt"></div><div id="center"></div><div id="players"></div></div><div id="mine"></div>
 <div id="acts"><button id="fold">弃牌</button><button id="call" class="go"></button><button id="all"></button><div id="rz"><input id="amt" type="number" inputmode="numeric" style="width:110px"><button id="raise">加注到</button></div></div>
-<button id="deal" class="go">发牌</button><button id="kick">让当前玩家弃牌</button>
-<div class="panel" id="cfg"><b>房主设置</b><div><label>初始筹码<input id="cs" type="number" value="1000"></label><label>小盲<input id="csb" type="number" value="10"></label><label>大盲<input id="cbb" type="number" value="20"></label></div><button id="save">保存设置</button><div><label>玩家<select id="who"></select></label><label>筹码改为<input id="chips" type="number"></label></div><button id="set">修改筹码</button></div></div></main>
+<button id="req">申请重新买入</button><button id="deal" class="go">发牌</button><button id="kick">让当前玩家弃牌</button>
+<div class="panel" id="buys"></div><div class="panel" id="cfg"><b>房主设置</b><div><button id="spec"></button></div><div><label>初始筹码<input id="cs" type="number" value="1000"></label><label>小盲<input id="csb" type="number" value="10"></label><label>大盲<input id="cbb" type="number" value="20"></label></div><button id="save">保存设置</button><div><label>玩家<select id="who"></select></label><label>筹码改为<input id="chips" type="number"></label></div><button id="set">修改筹码</button></div></div></main>
 <script>
-const $=i=>document.getElementById(i);let V,ses,opts,note='',until=0;
+const $=i=>document.getElementById(i);let V,ses,opts,bhOld,note='',until=0;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const card=c=>\`<span class="c \${c[1]==1||c[1]==2?'r':''}">\${c[0]=='T'?10:c[0]}<i>\${'♠♥♦♣'[c[1]]}</i></span>\`;
 try{ses=JSON.parse(localStorage.getItem('poker'))}catch(e){}
@@ -172,6 +179,11 @@ function draw(){
   if(my&&document.activeElement!=$('amt')&&$('amt').dataset.k!=V.hand+':'+V.cur){$('amt').dataset.k=V.hand+':'+V.cur;$('amt').value=Math.min(V.cur+V.min,max)}
   $('deal').hidden=!host||live;$('deal').textContent=V.hand?'下一局':'发牌';
   $('kick').hidden=!host||!live||my;$('cfg').hidden=!host||live;
+  $('req').hidden=me.inHand||me.req||me.chips>=V.cfg.start;
+  $('eye').hidden=!V.spec;$('spec').textContent=V.spec?'退出观战，下场打牌':'只观战（可看全部手牌）';
+  if(V.spec&&host)$('req').hidden=true;
+  const bh='<b>买入记录</b>'+P.map(p=>'<div>'+esc(p.name)+'：重新买入 '+p.buys+' 次'+(p.req?(host&&!live?' <button data-id="'+p.id+'" data-ok="1" class="go">同意</button><button data-id="'+p.id+'">拒绝</button>':' （申请中'+(host?'，本局结束后处理':'')+'）'):'')+'</div>').join('');
+  if(bh!=bhOld)$('buys').innerHTML=bhOld=bh;
   const o=P.map(p=>\`<option value="\${p.id}">\${esc(p.name)}</option>\`).join('');
   if(o!=opts){const v=$('who').value;$('who').innerHTML=opts=o;if(v)$('who').value=v}
 }
@@ -181,7 +193,16 @@ for(const i of ['fold','call','deal','kick'])$(i).onclick=()=>send(i);
 $('all').onclick=()=>{const m=V.players.find(p=>p.id==V.me);send('raise',{amt:m.bet+m.chips})};
 $('raise').onclick=()=>send('raise',{amt:$('amt').value});
 $('save').onclick=async()=>{await send('cfg',{start:$('cs').value,sb:$('csb').value,bb:$('cbb').value});if(Date.now()>until)flash('设置已保存')};
+$('spec').onclick=()=>send('spec');
+$('req').onclick=()=>send('req');
+$('buys').onclick=e=>{const d=e.target.dataset;if(d.id)send('approve',{id:d.id,ok:!!d.ok})};
 $('set').onclick=()=>send('chips',{id:$('who').value,n:$('chips').value});
+const BG={'经典绿':['#17805a','#0d5239','#072c20','#0b0d10'],'皇家蓝':['#2262a8','#143f73','#0a2344','#080d18'],'酒红':['#9c2f45','#6b1a2c','#3d0d18','#130809'],'贵族紫':['#6b3fa0','#46266f','#271342','#0e0916'],'黑金':['#3a3a40','#222226','#101012','#050505']};
+function paint(n){const c=BG[n]||BG['经典绿'],s=document.documentElement.style;['--f1','--f2','--f3','--bg'].forEach((k,i)=>s.setProperty(k,c[i]));s.setProperty('--fg','#eee8da');s.setProperty('--card','#171a20');s.setProperty('--gold','#d4af61');$('bg').value=BG[n]?n:'经典绿'}
+for(const n in BG)$('bg').add(new Option(n,n));
+let saved;try{saved=localStorage.getItem('pokerbg')}catch(e){}
+paint(saved);
+$('bg').onchange=()=>{paint($('bg').value);try{localStorage.setItem('pokerbg',$('bg').value)}catch(e){}};
 (async function loop(){if(ses)await send('state');setTimeout(loop,1200)})();
 </script></body></html>`;
 http.createServer((q,s)=>{
